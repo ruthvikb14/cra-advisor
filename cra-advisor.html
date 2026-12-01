@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedded Security & CRA Advisor</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#5d6676; --accent:#2457d6; --on-accent:#fff; --border:#dde1e8; --warn:#b35c00; --ok:#1d7a46; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151b; --card:#1b2029; --text:#e6e9ef; --muted:#9aa3b2; --accent:#6f9bff; --on-accent:#0b1020; --border:#2c3340; --warn:#f0a44b; --ok:#5fd393; --bad:#ff8a80; }
+  }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .card.warnings { border-left:4px solid var(--warn); }
+  .hint { font-weight:400; color:var(--muted); font-size:.88rem; display:block; margin-top:4px; }
+  h2:focus { outline:none; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header, main, footer { max-width:900px; margin:0 auto; padding:16px; }
+  h1 { margin:8px 0 4px; font-size:1.6rem; }
+  header p { margin:0; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin:14px 0; }
+  label { display:block; font-weight:600; margin-bottom:12px; }
+  select { display:block; width:100%; margin-top:6px; padding:10px; font-size:1rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
+  fieldset { border:none; padding:0; margin:0 0 12px; }
+  legend { font-weight:600; margin-bottom:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chips label { font-weight:500; margin:0; padding:8px 12px; border:1px solid var(--border); border-radius:999px; cursor:pointer; background:var(--bg); }
+  .chips input { margin-right:6px; }
+  .chips label:has(input:checked) { border-color:var(--accent); color:var(--accent); }
+  button { padding:10px 16px; font-size:1rem; border-radius:8px; border:none; background:var(--accent); color:var(--on-accent); cursor:pointer; margin:4px 6px 4px 0; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  h2 { font-size:1.15rem; margin:0 0 8px; }
+  ul { padding-left:20px; margin:6px 0; }
+  li { margin:4px 0; }
+  code { background:var(--bg); border:1px solid var(--border); border-radius:4px; padding:1px 5px; font-size:.9em; word-break:break-word; }
+  pre { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px; overflow-x:auto; font-size:.85em; }
+  .badge { display:inline-block; padding:3px 10px; border-radius:999px; font-weight:700; font-size:.85rem; border:1px solid currentColor; margin-bottom:8px; }
+  .b-default { color:var(--ok); } .b-class1 { color:var(--warn); } .b-class2, .b-critical { color:var(--bad); } .b-excluded, .b-uncertain { color:var(--muted); }
+  a { color:var(--accent); }
+  .notice { color:var(--warn); font-weight:600; margin:8px 0; }
+  .notice:empty { display:none; }
+  .note { color:var(--muted); font-size:.92rem; margin-top:8px; }
+  footer { color:var(--muted); font-size:.85rem; }
+  .actions { position:sticky; bottom:0; background:var(--bg); padding:8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Embedded Security & CRA Advisor</h1>
+  <p>Choose your MCU family, product category and focus areas to get a tailored security plan, your EU Cyber Resilience Act (CRA) obligations, the documents to prepare, and how to generate an SBOM.</p>
+</header>
+
+<main>
+  <section class="card">
+    <label>MCU family <select id="mcu"></select></label>
+    <label>Product category <select id="cat"></select></label>
+    <label>Attacker level
+      <select id="lvl">
+        <option value="1">L1 — remote attacker only (network, radio, cloud)</option>
+        <option value="2" selected>L2 — physical access with cheap tools (UART, SWD, flash readout)</option>
+        <option value="3">L3 — lab attacker (fault injection, side channels)</option>
+      </select>
+      <span class="hint">Who you must defend against. These levels are this tool's shorthand, not CRA terms. They roughly follow IEC 62443 security levels SL1–SL3.</span>
+    </label>
+    <label>Does the product contain a radio?
+      <select id="radio">
+        <option value="unsure" selected>Not sure</option>
+        <option value="yes">Yes (Wi-Fi, Bluetooth, cellular, Thread, LoRa, etc.)</option>
+        <option value="no">No</option>
+      </select>
+      <span class="hint">Count radio modules as well as radios built into the MCU. Radio products may also have cybersecurity duties under the Radio Equipment Directive (RED).</span>
+    </label>
+    <fieldset>
+      <legend>Main focus (pick one or more)</legend>
+      <div id="focus" class="chips"></div>
+    </fieldset>
+    <button id="go">Generate plan</button>
+    <p id="notice" class="notice" role="status"></p>
+  </section>
+  <p id="status" class="sr-only" aria-live="polite"></p>
+  <div id="out"></div>
+  <div class="actions" id="actions" hidden>
+    <p id="stale" class="notice" role="status"></p>
+    <button class="secondary" id="copy">Copy as Markdown</button>
+    <button class="secondary" id="dl">Download .md</button>
+    <button class="secondary" id="link">Copy link to this plan</button>
+  </div>
+</main>
+
+<footer>
+  <p>Guidance only — not legal advice or certification. Always verify security features against your MCU's datasheet, reference manual and errata, and CRA obligations against the official legal text and European Commission guidance. Contributions welcome via pull request.</p>
+  <p>Content last reviewed: <span id="reviewed"></span>.</p>
+</footer>
+
+<script>
+/* =====================================================================
+   DATA — edit or extend these objects to add MCUs, categories and focus areas.
+   Strings may contain simple HTML: <code>, <b>, <i>. Use link() for sources.
+   In FOCUS and SBOM_GENERIC, wrap an item in cra() if it applies only under
+   the CRA. It is then left out for categories with scope "out".
+   ===================================================================== */
+
+const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
+const cra = text => ({ text, craOnly: true });
+
+// SBOM steps shared by more than one MCU entry
+const PICO_SBOM = [
+  "The Pico SDK has no built-in generator. Record the SDK version and its submodules (<code>git submodule status</code>: TinyUSB, Mbed TLS, lwIP, cyw43-driver) in <code>sbom/components.yaml</code>.",
+  "If your board uses them, include binary blobs such as the CYW43 Wi-Fi firmware as their own components, with a supplier and version.",
+  "Convert the manifest to CycloneDX or SPDX in CI (see the generic steps below)."
+];
+const MCHP_SBOM = [
+  "If you use MPLAB Harmony, its content manager shows the versions of installed packages. Record these, or your other SDK and library versions, in <code>sbom/components.yaml</code>.",
+  "Include CryptoAuthLib, the TCP/IP stack, the RTOS and any vendored code that you use. Convert to CycloneDX or SPDX in CI."
+];
+
+const MCUS = {
+  stm32: {
+    name: "STM32 (STMicroelectronics)",
+    features: [
+      "Prefer Cortex-M33 parts with <b>TrustZone</b> (check your exact part in the STM32L5, U5, H5 and WBA series) for new designs. Isolate keys and crypto in the secure world using TF-M where ST supports it, or ST's Secure Manager on supported H5 parts. STM32H523/H56x/H5Ex do not support Secure Manager.",
+      "Secure boot depends on the exact part. <b>STiRoT</b> is available on " + link("https://wiki.st.com/stm32mcu/wiki/Security:STiRoT_for_STM32H7S", "STM32H7S") + " and some H5 parts, but " + link("https://wiki.st.com/stm32mcu/wiki/Security:OEMiRoT_OEMuRoT_for_STM32H5", "not on STM32H523/H56x/H5Ex") + ". Where STiRoT is not available, check whether ST provides <b>OEMiRoT</b> for your part. ST's L5/U5/WBA5 examples use the name " + link("https://wiki.st.com/stm32mcu/wiki/Security:SBSFU_by_MCUboot", "SBSFU by MCUboot") + ". For older families, check X-CUBE-SBSFU support.",
+      "Readout protection (RDP) differs by family, and not every family has the same levels. Where <b>Level 2</b> is available, consider it for production, but test on sample units first because it can be irreversible. On STM32U5, Level 2 is " + link("https://www.st.com/content/st_com/en/technical-documents/an5347-introduction-to-arm-trustzone-features-on-stm32l5-stm32u5-and-stm32u3-mcus-stmicroelectronics_asset/chunk-003-topic-an5347-rdp.html", "irreversible unless an OEM2 key was provisioned first") + ". Protect that key, because it authorises regression to Level 1. STM32H5 uses <b>product states</b> instead. Check the reference manual for your exact part.",
+      "Use write protection (WRP) for the bootloader and HDP (secure hide protection) to hide boot code and keys after boot.",
+      "Use the hardware TRNG and crypto accelerators (AES/PKA/HASH, where present) through the PSA Crypto API."
+    ],
+    note: "Older families (e.g. F1/F4) have published fault-injection attacks against RDP. For L2/L3 products, choose a newer part or add a secure element such as STSAFE-A.",
+    sbom: [
+      "There is no built-in SBOM generator. The STM32CubeMX <code>.ioc</code> file and the Cube firmware package version tell you the HAL, middleware and RTOS versions.",
+      "Keep a <code>sbom/components.yaml</code> manifest listing each component (HAL, CMSIS, FreeRTOS/ThreadX, LwIP/NetX, Mbed TLS, MCUboot, vendored libraries) with version, supplier, license and source URL, then convert it to CycloneDX or SPDX in CI.",
+      "If you build with Zephyr instead of Cube, use <code>west spdx</code> (see the Nordic entry)."
+    ]
+  },
+  esp32: {
+    name: "ESP32 family (Espressif)", radio: true,
+    features: [
+      "Enable <b>Secure Boot V2</b> (RSA-3072, or ECDSA on supported chips) in <code>idf.py menuconfig</code> → Security features.",
+      "Enable <b>flash encryption in Release mode</b> for production. Development mode allows re-flashing and is not secure.",
+      "Burn eFuses to <b>disable JTAG</b> and enable <b>Secure Download Mode</b> (or disable UART download entirely).",
+      "Use <b>NVS encryption</b> for stored credentials. On S2/S3/C3/C6/H2, use the <b>Digital Signature (DS)</b> and <b>HMAC</b> peripherals so private keys are never readable by software.",
+      "Use ESP-IDF's Mbed TLS / PSA crypto with the hardware RNG. Keep ESP-IDF on a supported release branch to receive security fixes."
+    ],
+    note: "Original ESP32 silicon before v3.0 has published fault-injection attacks on secure boot and flash encryption, so avoid it for L2/L3 products. Newer chips are not automatically L3-safe. Espressif has also published advisories for " +
+      link("https://documentation.espressif.com/AR2022-003%20Security%20Advisory%20Concerning%20Breaking%20the%20Hardware%20AES%20Core%20and%20Firmware%20Encryption%20of%20ESP32%20Chip%20Revision%20v3.0%20-%20V2.0%20EN.html", "ESP32 v3.0 flash encryption") + ", " +
+      link("https://documentation.espressif.com/AR2023-007%20Security%20Advisory%20Concerning%20Bypassing%20Secure%20Boot%20and%20Flash%20Encryption%20using%20CPA%20and%20FI%20attack%20on%20ESP32-C3%20and%20ESP32-C6%20EN.html", "ESP32-C3/C6 secure boot and flash encryption") + " (no fix when the advisory was issued) and the " +
+      link("https://documentation.espressif.com/AR2026-005_Security_Advisory_Concerning_AES_Key_Recovery_Using_Voltage_Fault_Injection_on%20ESP32-S3_EN.pdf", "ESP32-S3 general AES peripheral") + " (not the one used for flash encryption). Check the latest advisories for your exact chip and revision. Test eFuse burning on sample units first, because it is irreversible.",
+    sbom: [
+      "Install Espressif's SBOM tool: <code>pip install esp-idf-sbom</code>",
+      "After <code>idf.py build</code>, generate an SPDX SBOM: <code>esp-idf-sbom create -o sbom.spdx build/project_description.json</code> (default output is SPDX 2.2 tag/value).",
+      "Check it against known vulnerabilities (NVD): <code>esp-idf-sbom check sbom.spdx</code>",
+      "Add an <code>sbom.yml</code> file to each of your own components so they appear in the SBOM. The tool also reads <code>sbom</code> keys from <code>idf_component.yml</code> and <code>sbom-</code> keys in <code>.gitmodules</code>."
+    ]
+  },
+  nordic: {
+    name: "Nordic nRF52 / nRF53 / nRF54 / nRF91", radio: true,
+    features: [
+      "Enable <b>APPROTECT</b> (access port protection) in production builds. On newer nRF52 revisions, enable it in both UICR and firmware.",
+      "Secure boot in nRF Connect SDK: <b>NSIB</b> (immutable first stage) + <b>MCUboot</b> (upgradable second stage) with signed images and anti-rollback.",
+      "Use <b>TF-M</b> on nRF5340, nRF91 and nRF54L to isolate crypto and keys in the secure processing environment.",
+      "Store keys in the <b>KMU</b> (Key Management Unit) where available. Use CryptoCell / CRACEN hardware crypto through the PSA Crypto API.",
+      "BLE: use LE Secure Connections, and avoid Just Works pairing for security-relevant functions."
+    ],
+    note: "Older nRF52 revisions have published APPROTECT bypasses via voltage glitching. Use current silicon revisions, and for L3 products evaluate nRF54L/nRF53 parts or a secure element.",
+    sbom: [
+      "For a dependency SBOM (modules with versions, PURLs and CPEs), use Zephyr's tool: run <code>west spdx --init -d build</code> <i>before</i> building, then <code>west build -d build -- -DCONFIG_BUILD_OUTPUT_META=y</code>, then <code>west spdx -d build</code>. In nRF Connect SDK the <code>CONFIG_BUILD_OUTPUT_META</code> option is required, or <code>west spdx</code> fails. The <code>modules-deps.spdx</code> output is the one to scan.",
+      "nRF Connect SDK also has <code>west ncs-sbom -d build --output-spdx sbom.spdx</code> (add <code>--spdx-version 3.0</code> for SPDX 3). It is mainly a <b>license</b> report, so use it alongside <code>west spdx</code>, not instead of it.",
+      "Scan the SBOM with OSV-Scanner or Grype in CI, and review Nordic's security advisories each release."
+    ]
+  },
+  rp2040: {
+    name: "Raspberry Pi RP2040",
+    features: [
+      "<b>RP2040 has no secure boot and no readout protection</b>, and firmware in external flash can be read. On its own, treat it as suitable for L1 products only.",
+      "Use a secure element (ATECC608, OPTIGA Trust M, SE050) for keys and authentication. It does not add secure boot or stop firmware from being read or replaced.",
+      "Do not store secrets in external QSPI flash, because it can be physically read off the board."
+    ],
+    note: "If you need verified boot or a debug lock, choose an MCU that has them, such as RP2350, rather than relying on a secure element alone.",
+    sbom: PICO_SBOM
+  },
+  rp2350: {
+    name: "Raspberry Pi RP2350",
+    features: [
+      "Enable <b>secure boot</b> (signed images verified against key hashes in OTP) using <code>picotool</code>.",
+      "Use Arm <b>TrustZone</b> on the Cortex-M33 cores, lock debug via OTP, and enable the <b>glitch detectors</b>.",
+      "Encrypt sensitive data at rest, because external QSPI flash can be physically read off the board."
+    ],
+    note: "Use the latest RP2350 silicon stepping and check Raspberry Pi's security advisories. Issues found in the RP2350 hacking challenge were addressed in later steppings. OTP changes are irreversible, so test them on sample units first.",
+    sbom: PICO_SBOM
+  },
+  nxp: {
+    name: "NXP LPC55S / MCX / i.MX RT",
+    features: [
+      "LPC55S6x and MCX N: use <b>ROM secure boot</b>, <b>TrustZone</b>, and <b>PUF-based key storage</b> (no key stored in plain flash).",
+      "i.MX RT: enable <b>HAB</b> (High Assurance Boot) or AHAB on newer parts, and encrypt execute-in-place flash with BEE/OTFAD/IEE depending on the part.",
+      "Use the <b>MCUXpresso Secure Provisioning Tool</b> to generate keys, sign images, and move the device to its closed or secure lifecycle state.",
+      "Use the hardware crypto blocks (CASPER/HashCrypt, DCP/CAAM, EdgeLock Secure Enclave on MCX N) through Mbed TLS or PSA Crypto."
+    ],
+    note: "Lifecycle and fuse changes are irreversible. Script and test the provisioning flow on sample units before production.",
+    sbom: [
+      "MCUXpresso SDK releases on GitHub use a <b>west manifest</b>, so component versions are recorded there. Check whether your SDK release ships an SBOM.",
+      "If you use Zephyr with NXP parts, use <code>west spdx</code>.",
+      "Otherwise, list SDK, middleware and RTOS versions in <code>sbom/components.yaml</code> and convert in CI."
+    ]
+  },
+  "mchp-tz": {
+    name: "Microchip SAM L11 / PIC32CM LS (TrustZone)",
+    features: [
+      "Use ROM secure boot and <b>TrustZone</b> secure/non-secure isolation. Check which features your exact part supports.",
+      "ATECC608 can store per-device keys and certificates, assist secure boot signature verification, and authenticate to the cloud (e.g. AWS/Azure via Trust Platform).",
+      "Use Microchip's provisioning services or the Trust Platform for factory key injection."
+    ],
+    note: "TrustZone alone does not stop lab attacks. Published research includes a " + link("https://media.ccc.de/v/36c3-10859-trustzone-m_eh_breaking_armv8-m_s_security", "fault-injection attack on the SAM L11 reference secure bootloader") + " using low-cost equipment.",
+    sbom: MCHP_SBOM
+  },
+  "mchp-basic": {
+    name: "Microchip AVR / PIC, and SAM / PIC32 without TrustZone",
+    features: [
+      "Security features vary widely. Check your part for secure boot, debug lock, readout protection and hardware crypto.",
+      "8-bit AVR/PIC and older SAM parts have limited security. Set lock bits or code protection, and use a <b>secure element</b> (ATECC608, or TA100 for automotive) for keys. A secure element does not protect the MCU's firmware on its own.",
+      "Use Microchip's provisioning services or the Trust Platform for factory key injection."
+    ],
+    note: "Debug and lock-bit protection on many 8-bit parts can be defeated by a determined attacker. Do not rely on it alone for L3 products.",
+    sbom: MCHP_SBOM
+  },
+  renesas: {
+    name: "Renesas RA (RA4M2/RA6M4/RA6M5/RA8)",
+    features: [
+      "Use Arm <b>TrustZone</b> with the FSP's secure/non-secure project split.",
+      "Use the <b>Secure Crypto Engine</b> (SCE9 / RSIP) with <b>wrapped keys</b> so plaintext keys never exist in memory.",
+      "Use <b>Device Lifecycle Management (DLM)</b> states to lock debug and serial programming in production.",
+      "Implement secure boot and updates with <b>MCUboot</b> through the FSP."
+    ],
+    note: "DLM transitions can be one-way. Document your provisioning and RMA (return) process.",
+    sbom: [
+      "The FSP version and modules are listed in the project's <code>configuration.xml</code>. Record them, plus the RTOS and third-party libraries, in <code>sbom/components.yaml</code>.",
+      "Convert to CycloneDX or SPDX in CI."
+    ]
+  },
+  generic: {
+    name: "Other / generic Arm Cortex-M",
+    features: [
+      "Check the datasheet for: TrustZone-M (M23/M33/M55/M85), MPU, readout/debug protection, OTP/eFuse, TRNG, and hardware crypto.",
+      "Use <b>MCUboot</b> for secure boot and updates, and <b>TF-M</b> where TrustZone is available. PSA Certified parts make compliance evidence easier.",
+      "If the MCU lacks secure key storage, add a <b>secure element</b> (ATECC608, OPTIGA Trust M, NXP SE050, STSAFE-A).",
+      "Always use the MPU to make the stack and RAM non-executable and to separate tasks where the RTOS supports it."
+    ],
+    note: "No root of trust in hardware means no strong secure boot. For connected products, budget for a secure element.",
+    sbom: [
+      "With Zephyr, use <code>west spdx</code>. With Rust, use <code>cargo cyclonedx</code> or <code>cargo sbom</code>. Otherwise, maintain <code>sbom/components.yaml</code> and convert it in CI."
+    ]
+  }
+};
+
+const CATS = {
+  consumer: {
+    name: "Consumer IoT / smart device (general)",
+    cls: "default", badge: "CRA: Default category", scope: "in",
+    items: [
+      "Conformity route: <b>self-assessment</b> (internal control, Module A). No notified body is needed.",
+      "Useful standard: ETSI EN 303 645 (consumer IoT baseline).",
+      "UK sales: PSTI Act — no default passwords, a vulnerability disclosure policy, and a published support period."
+    ]
+  },
+  homesec: {
+    name: "Smart home security (locks, cameras, alarms, baby monitors)",
+    cls: "class1", badge: "CRA: Important product — Class I", scope: "in",
+    items: [
+      "Listed in CRA Annex III (smart home products with security functions, e.g. door locks, security cameras, baby monitors, alarm systems).",
+      "Plan third-party penetration testing. Physical attack resistance matters for locks and cameras."
+    ]
+  },
+  wearable: {
+    name: "Connected toys / wearables (health monitoring, children)",
+    cls: "class1", badge: "CRA: Important product — Class I", scope: "in",
+    items: [
+      "Annex III includes internet-connected toys with social interaction or location tracking, and personal wearables for health monitoring or for children.",
+      "If the wearable is a <b>medical device</b> under the MDR, it is excluded from the CRA (see the Medical category). Also check GDPR and the Toy Safety Regulation."
+    ]
+  },
+  network: {
+    name: "Router / modem / gateway / network interface",
+    cls: "class1", badge: "CRA: Important product — Class I", scope: "in",
+    items: [
+      "Routers, modems and network interfaces are listed in Annex III (Class I). Firewalls and intrusion detection devices are Class II.",
+      "<b>Smart meter gateways</b> are Critical products (Annex IV) and may require EU certification.",
+      "Strong focus on remote attack surface: management interfaces, default credentials and update security."
+    ]
+  },
+  industrial: {
+    name: "Industrial / OT device (PLC, sensor, controller)",
+    cls: "default", badge: "CRA: Usually Default (check Annex III/IV)", scope: "in",
+    items: [
+      "Most industrial devices fall in the default category (self-assessment), unless they match an Annex III/IV category (e.g. a firewall or a tamper-resistant security device).",
+      "Industry standards: <b>IEC 62443-4-1</b> (secure development process) and <b>IEC 62443-4-2</b> (component security levels). They map well to CRA evidence.",
+      "If the device is part of machinery, also check the EU Machinery Regulation (EU) 2023/1230 cybersecurity-related requirements.",
+      "Plan for long lifetimes: the support period should reflect a realistic field life, often 10+ years."
+    ]
+  },
+  secfunc: {
+    name: "MCU, MPU, ASIC or FPGA with security-related functions",
+    cls: "class1", badge: "CRA: Important product — Class I", scope: "in",
+    items: [
+      "Choose this if the component itself is <b>your product</b>, not just because your device contains one.",
+      "Microprocessors, microcontrollers, ASICs and FPGAs with security-related functions are listed in Annex III (Class I). If it is a tamper-resistant microprocessor or microcontroller, use the Class II option instead."
+    ]
+  },
+  tamper: {
+    name: "Tamper-resistant microprocessor or microcontroller",
+    cls: "class2", badge: "CRA: Important product — Class II", scope: "in",
+    items: [
+      "Choose this if the component itself is <b>your product</b>, not just because your device contains one.",
+      "Tamper-resistant microprocessors and microcontrollers are listed in Annex III (Class II).",
+      "Plan for side-channel and fault-injection testing."
+    ]
+  },
+  secelem: {
+    name: "Secure element, smartcard or hardware security box",
+    cls: "critical", badge: "CRA: Critical product", scope: "in",
+    items: [
+      "Choose this if the item itself is <b>your product</b>, not just because your device contains one.",
+      "Smartcards and similar devices, including secure elements, and hardware devices with security boxes are listed in Annex IV (Critical).",
+      "Plan for evaluation that includes side-channel and fault-injection testing, such as Common Criteria / EUCC where applicable."
+    ]
+  },
+  medical: {
+    name: "Medical device",
+    cls: "excluded", badge: "CRA: Excluded (MDR/IVDR applies)", scope: "out", red: false,
+    items: [
+      "Medical devices under the MDR/IVDR are <b>outside CRA scope</b>, but those regulations already require cybersecurity.",
+      "Use <b>IEC 81001-5-1</b> (health software security lifecycle), MDCG 2019-16 guidance, and FDA premarket cybersecurity guidance if selling in the US (which also expects an SBOM).",
+      "Everything in the security and SBOM sections still applies as good practice and regulatory evidence."
+    ]
+  },
+  automotive: {
+    name: "Automotive (vehicle ECU)",
+    cls: "excluded", badge: "CRA: Excluded (type approval applies)", scope: "out",
+    redNote: "RED exemptions for type-approved vehicles depend on the product and the requirement. Check Article 2 of Delegated Regulation (EU) 2022/30 before deciding what applies.",
+    items: [
+      "Vehicle components under EU type-approval are <b>outside CRA scope</b>. Use <b>UNECE R155</b> (cybersecurity management), <b>R156</b> (software updates) and <b>ISO/SAE 21434</b>.",
+      "Aftermarket devices that are not type-approved (e.g. plug-in dongles, dashcams) may still be in CRA scope.",
+      "Use automotive-grade parts with HSMs (e.g. EVITA-class) and secure CAN/Ethernet communication (SecOC)."
+    ]
+  },
+  offline: {
+    name: "Standalone device (no data connection)",
+    cls: "uncertain", badge: "CRA: Possibly out of scope", scope: "uncertain",
+    items: [
+      "The CRA covers products with a direct or indirect <b>logical or physical data connection</b> to a device or network. A truly unconnected product may be out of scope.",
+      "Be careful: a USB port, debug/update port or wireless programming interface can count as a data connection.",
+      "Document your scope decision and reasoning in the technical file. If in doubt, follow the default-category requirements."
+    ]
+  }
+};
+
+// Conformity routes, added to every category with the matching cls.
+// The Class I standards status goes out of date: recheck it before each release.
+const ART32 = link("https://www.european-cyber-resilience-act.com/Cyber_Resilience_Act_Article_32.html", "Article 32 (unofficial copy)");
+const CLASS_ROUTES = {
+  class1: [
+    "Conformity route: self-assessment (Module A) is possible <b>only if</b> you fully apply harmonised standards, common specifications or an EU certification scheme at level \"substantial\" or higher that covers the relevant requirements. Otherwise, you need a <b>notified body</b> (Module B+C or H). See " + ART32 + ".",
+    "<b>Standards status (November 2026):</b> a " + link("https://www.cyberresilienceact.eu/state-of-play.html", "third-party tracker") + " reported that no CRA harmonised standards had been cited in the Official Journal, so none gave a presumption of conformity. This may have changed, so check the Official Journal before choosing a route."
+  ],
+  class2: [
+    "Conformity route: use a <b>notified body</b> (Module B+C or H), or an EU cybersecurity certification scheme at level \"substantial\" or higher where one is available and applicable. Self-assessment (Module A) is not an option. See " + ART32 + "."
+  ],
+  critical: [
+    "Conformity route: use an EU cybersecurity certification scheme where the conditions in Article 8(1) are met. If they are not, the Class II routes apply: a <b>notified body</b> (Module B+C or H), or an applicable EU certification scheme at level \"substantial\" or higher. See " + ART32 + ".",
+    "Check whether certification has become mandatory for your product category."
+  ]
+};
+
+// Shown unless the product has no radio or the category has red: false.
+const GUIDE_18031 = "https://digital.gob.es/content/dam/portal-mtdfp/avance-digital/telecomunicacion-e-infraestructuras-digitales/areas_interes/equipos-telecomunicacion/documents/Guia-aplicacion-EN-18031.pdf";
+const RED_ITEMS = [
+  "Delegated Regulation (EU) 2022/30 sets RED cybersecurity requirements for covered radio equipment placed on the EU market from <b>1 Aug 2025 to 10 Dec 2027</b>. Its " + link("https://eur-lex.europa.eu/eli/reg_del/2026/339/oj/eng", "repeal takes effect on 11 Dec 2027") + ". Equipment placed on the market during that period remains subject to RED market surveillance.",
+  "Check which requirements in RED Article 3(3) apply: <b>(d)</b> network protection, <b>(e)</b> personal data and privacy, and <b>(f)</b> protection from fraud. The matching standards are EN 18031-1, EN 18031-2 and EN 18031-3. Not all radio equipment is covered.",
+  "EN 18031 is " + link("https://eur-lex.europa.eu/eli/dec_impl/2025/138/oj/eng", "listed with restrictions") + ". There is no presumption of conformity for the affected requirement if users can choose not to set and use a password (all three parts, clauses 6.2.5.1 and 6.2.5.2), or if EN 18031-2 is applied in a way that does not ensure required parental or guardian access control.",
+  "For EN 18031-3, the secure update assessment criteria in clause 6.3.2.4 do not give a presumption of conformity. If a restriction affects your product, you may not be able to self-assess. See the " + link(GUIDE_18031, "Spanish government's EN 18031 guide") + " and check with a notified body."
+];
+
+const FOCUS = {
+  boot: { name: "Secure boot & firmware integrity", items: [
+    "Build a chain of trust from immutable ROM or a first-stage bootloader, and verify every stage's signature (ECDSA P-256 / Ed25519, or RSA-3072).",
+    "Keep signing keys offline (an HSM, or at minimum an air-gapped machine). Never commit keys: add <code>*.pem</code>/<code>*.key</code> to <code>.gitignore</code> and enable secret scanning.",
+    "Enable anti-rollback (a security version counter in OTP or eFuse).",
+    "In CI or hardware-in-the-loop tests, flash an unsigned image and a tampered image. Both must be rejected."
+  ]},
+  ota: { name: "Secure OTA updates", items: [
+    "Sign images (and optionally encrypt them), and verify them before installing.",
+    "Use A/B slots or swap-with-revert (MCUboot) so a failed update never bricks the device.",
+    "Authenticate the update server with TLS and certificate validation, and protect against downgrade.",
+    cra("CRA: security updates must be free throughout the support period, automatic by default where feasible with a user opt-out, and separated from feature updates where technically feasible.")
+  ]},
+  keys: { name: "Keys & credentials", items: [
+    "Use unique per-device keys and credentials. <b>No default or shared passwords.</b>",
+    "Generate keys on-device with the TRNG, or inject them in a secure factory process. Store them in OTP, a KMU, a secure element or TrustZone, never in plain flash.",
+    "Use vetted crypto (PSA Crypto API, Mbed TLS, wolfSSL). Never write your own crypto.",
+    "Plan for certificate rotation, revocation, and a factory reset that securely erases user data.",
+    cra("Secure data erasure also supports the CRA's data deletion requirement.")
+  ]},
+  comms: { name: "Communication security", items: [
+    "Use TLS 1.2+ (prefer 1.3) or DTLS with full certificate validation. Use mutual TLS for device-to-cloud.",
+    "BLE: use LE Secure Connections with authenticated pairing. Wi-Fi: use WPA2/WPA3.",
+    "Validate the length and format of every input from radio, serial, USB and network. Fuzz all parsers.",
+    "Disable unused services and ports, and authenticate and rate-limit local APIs."
+  ]},
+  physical: { name: "Debug & physical protection", items: [
+    "Lock JTAG/SWD and disable UART/USB bootloaders in production, or require authenticated debug.",
+    "Enable readout protection and encrypt external flash.",
+    "Remove or obscure debug headers and test points on production boards.",
+    "L3 products: check for published fault-injection or side-channel attacks on your MCU. If any affect your design, consider switching parts. A secure element can protect its own keys, but not the MCU's firmware."
+  ]},
+  vuln: { name: "Vulnerability handling & SBOM", items: [
+    "Publish a coordinated vulnerability disclosure policy: <code>SECURITY.md</code> in the repo plus <code>/.well-known/security.txt</code> on your website.",
+    "Generate an SBOM for every release, scan it in CI (OSV-Scanner, Grype), and monitor deployed versions with OWASP Dependency-Track.",
+    "Run static analysis (cppcheck, clang-tidy, CodeQL, plus a MISRA C checker if required) and fuzz host-built parsers with libFuzzer or AFL++.",
+    "Write an incident and vulnerability reporting playbook: who decides, who submits, and what data is needed.",
+    cra("Include the CRA's 24h / 72h reporting deadlines in the playbook.")
+  ]},
+  docs: { name: "Compliance documentation", items: [
+    "Keep a <code>/compliance</code> folder in the repo, versioned with each firmware release.",
+    cra("Map each CRA Annex I essential requirement to evidence: a test result, a design decision, or a justified N/A."),
+    cra("Retain the technical documentation and EU Declaration of Conformity for <b>10 years</b> after placing the product on the market, or for the support period if longer."),
+    "Check which technical records your product's regulations require, and how long you must keep them."
+  ]}
+};
+
+const REVIEWED = "2026-12-01"; // update whenever the content is re-checked
+
+// [date, wording once the date has passed, wording before it]
+const CRA_TIMELINE = [
+  ["2024-12-10", "In force since", "Enters into force on"],
+  ["2026-06-11", "notified-body rules have applied since", "notified-body rules apply from"],
+  ["2026-09-11", "<b>reporting obligations (Article 14) have applied since</b>", "<b>reporting obligations (Article 14) apply from</b>"],
+  ["2027-12-11", "<b>all other obligations have applied since</b>", "<b>all other obligations apply from</b>"]
+];
+
+const CRA_CORE = [
+  "<b>Reporting (Article 14)</b> via ENISA's Single Reporting Platform. For actively exploited vulnerabilities: early warning within 24h, notification within 72h, final report within 14 days after a fix is available. For severe incidents: 24h, 72h, and a final report within 1 month.",
+  "<b>Annex I Part I (product):</b> no known exploitable vulnerabilities at release, secure by default configuration, protection against unauthorised access, confidentiality and integrity of data, data minimisation, availability, minimal attack surface, security logging, and security updates.",
+  "<b>Annex I Part II (vulnerability handling):</b> an SBOM, fixing vulnerabilities without delay, regular security testing, a disclosure policy and contact point, secure and free update distribution, and publishing information about fixed vulnerabilities.",
+  "<b>Support period:</b> at least 5 years, unless the product's expected use time is shorter. State the end date on the product information.",
+  "<b>Penalties:</b> up to €15M or 2.5% of worldwide annual turnover for breaches of essential requirements and reporting obligations."
+];
+
+const DOCS = [
+  ["Product description & intended use", "From your product requirements: purpose, users, environment, interfaces, and a reasonably foreseeable misuse analysis."],
+  ["Cybersecurity risk assessment", "A threat model (STRIDE, or TARA for automotive) built with OWASP Threat Dragon or the Microsoft Threat Modeling Tool. List assets, threats and mitigations, and link each threat to an Annex I requirement."],
+  ["Design & architecture", "Block diagram, boot chain, key hierarchy, data flows, and every external interface (radio, USB, debug, cloud)."],
+  ["Annex I requirements mapping", "A table with columns: requirement → how it is met → evidence (test ID, document, commit) → standard clause. Keep it as <code>compliance/annex1-mapping.md</code>."],
+  ["Vulnerability handling process", "<code>SECURITY.md</code>, <code>security.txt</code>, PSIRT procedure, the 24h/72h reporting playbook, and the update release process."],
+  ["SBOM", "Generated per release (see below), stored with the release artifacts, and provided to market surveillance authorities on request."],
+  ["Test reports", "Static analysis results, fuzzing, penetration test reports, and verification that debug is locked, unsigned images are rejected, and default credentials are absent."],
+  ["Support period statement", "The end date and how you chose it (expected product lifetime, user expectations, component support)."],
+  ["EU Declaration of Conformity & CE marking", "Follow the Annex V template. If you used a notified body or certification scheme, add its certificates."],
+  ["User information (Annex II)", "Manufacturer contact, vulnerability reporting contact, support end date, secure setup instructions, update instructions, and how to securely decommission or erase data."]
+];
+
+const SBOM_GENERIC = [
+  "<b>Format:</b> machine-readable <b>SPDX</b> (2.3 / 3.0) or <b>CycloneDX</b> (1.5+). Germany's BSI TR-03183-2 is a good reference for which fields to include.",
+  cra("The CRA requires the SBOM to cover at least top-level dependencies."),
+  "<b>Fields per component:</b> name, version, supplier, identifiers (PURL, plus a verified CPE for C/C++ libraries where one exists), hash, license, and dependency relationships.",
+  "<b>The embedded challenge:</b> C code is usually vendored and has no package manager, so automated scanners miss most components. Keep a manifest and make it part of code review.",
+  "<b>Don't forget:</b> the vendor SDK/HAL, RTOS, network stack, crypto library, bootloader, binary blobs (radio or Wi-Fi firmware), the toolchain's C library, and copied-in code snippets.",
+  "<b>Converting a manifest:</b> write a small script that turns <code>sbom/components.yaml</code> into CycloneDX JSON (example below). Replace the hash placeholder with the SHA-256 of the exact source archive you used, then run <code>cyclonedx validate --input-file sbom.cdx.json</code>.",
+  "<b>Pipeline:</b> build → generate and validate the SBOM → scan (<code>osv-scanner scan source -L sbom.cdx.json</code> and <code>grype sbom:sbom.cdx.json</code>) → upload to Dependency-Track → archive the SBOM next to the signed firmware. See " + link("https://google.github.io/osv-scanner/usage/scan-source", "OSV-Scanner's SBOM options") + ".",
+  "<b>A clean scan does not prove that C/C++ code is safe.</b> OSV-Scanner's C/C++ support is " + link("https://google.github.io/osv-scanner/supported-languages-and-lockfiles/", "based on commits") + ", so scan the source tree as well as the SBOM. For vendored copies, it can only estimate the version. Grype's CPE matching " + link("https://oss.anchore.com/docs/guides/vulnerability/ecosystems/", "needs CPE data") + ", and " + link("https://oss.anchore.com/docs/reference/grype/configuration/", "generating missing CPEs is off by default") + ". Generated CPEs can be wrong, so verify them.",
+  "<b>Check vendor names too:</b> on 1 Dec 2026, OSV's API returned no results for the PURL in the example below. NVD listed 11 CVEs for Mbed TLS 3.6.2 under the CPE vendor <code>trustedfirmware</code> and 11 different CVEs under <code>arm</code>. Check both names, and follow each supplier's security advisories.",
+  "<b>Test your scanner:</b> the example deliberately uses an old version, so do not ship it. NVD lists CVE-2025-27809 for its CPE. If your scanner does not report that CVE, find out why before trusting a clean result."
+];
+
+const SBOM_EXAMPLE =
+`{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": { "type": "firmware", "bom-ref": "my-device-fw", "name": "my-device-fw", "version": "1.4.0" }
+  },
+  "components": [
+    { "type": "library", "bom-ref": "mbedtls", "name": "mbedtls", "version": "3.6.2",
+      "supplier": { "name": "Trusted Firmware" },
+      "cpe": "cpe:2.3:a:trustedfirmware:mbed_tls:3.6.2:*:*:*:*:*:*:*",
+      "purl": "pkg:github/mbed-tls/mbedtls@v3.6.2",
+      "hashes": [ { "alg": "SHA-256", "content": "REPLACE_WITH_SHA256_OF_YOUR_SOURCE_ARCHIVE" } ],
+      "licenses": [ { "expression": "Apache-2.0 OR GPL-2.0-or-later" } ] }
+  ],
+  "dependencies": [
+    { "ref": "my-device-fw", "dependsOn": [ "mbedtls" ] },
+    { "ref": "mbedtls", "dependsOn": [] }
+  ]
+}`;
+
+/* =====================================================================
+   CROSS-CHECKS — warnings that depend on how the choices combine.
+   Add rules here: each returns a string (simple HTML allowed) or nothing.
+   ===================================================================== */
+const STRONG_CLASSES = ["class1", "class2", "critical"];
+const RULES = [
+  ({ mk, c, lvl }) => mk === "rp2040" && (lvl >= 2 || STRONG_CLASSES.includes(c.cls)) &&
+    "<b>RP2040 may not be suitable for this product:</b> it has no secure boot or readout protection. Consider an MCU with both verified boot and a debug lock, such as RP2350. A secure element can protect keys, but it does not fix these gaps.",
+  ({ mk, lvl }) => mk === "rp2350" && lvl === 3 &&
+    "RP2350 at L3: use the latest silicon stepping and check the errata from the RP2350 hacking challenge before relying on the glitch detectors.",
+  ({ mk, lvl }) => mk === "mchp-basic" && lvl === 3 &&
+    "Do not rely on lock bits or code protection against a lab attacker, especially on 8-bit AVR/PIC. Choose a part whose boot and debug protections have been evaluated against fault injection. A secure element can protect keys, but not the MCU's firmware.",
+  ({ mk, lvl }) => mk === "mchp-tz" && lvl === 3 &&
+    "Do not rely on TrustZone alone against a lab attacker. Review the published SAM L11 attack (see the note under the MCU section), and have your exact part and boot design tested for fault injection.",
+  ({ mk, lvl }) => mk === "esp32" && lvl === 3 &&
+    "<b>Do not assume any ESP32 chip is L3-safe.</b> Published attacks also affect newer chips (see the advisories in the MCU section). A secure element can protect its own keys, but not firmware in external flash. If your firmware must resist lab attackers, choose a part evaluated for that.",
+  ({ mk, lvl }) => mk === "generic" && lvl >= 2 &&
+    "Without a hardware root of trust and debug lock, an attacker with physical access can read or replace the firmware. Confirm your part has both, or add a secure element.",
+  ({ mk, lvl }) => lvl === 3 && ["stm32", "nordic"].includes(mk) &&
+    "Older silicon in this family has published fault-injection attacks (see the note under the MCU section). Confirm that your exact part and revision is not affected.",
+  ({ ck, fk }) => ck === "offline" && (fk.includes("ota") || fk.includes("comms")) &&
+    "<b>Contradiction:</b> you chose a standalone device but also OTA or communication security. A product that receives updates or communicates has a data connection, so it is almost certainly <b>in CRA scope</b>. Re-check the category.",
+  ({ ck, radio }) => ck === "offline" && radio === "yes" &&
+    "<b>Contradiction:</b> you chose a standalone device, but also said it contains a radio. A radio usually means there is a data connection, so the product may be <b>in CRA scope</b>. Re-check the category.",
+  ({ m, c, radio }) => m.radio && radio === "no" && c.red !== false &&
+    "Most parts in this MCU family have a built-in radio, but you chose <b>No</b> for radio, so RED guidance is not included. Check your exact part and whether the product uses its radio.",
+  ({ ck, lvl }) => (ck === "tamper" || ck === "secelem") && lvl < 3 &&
+    "Tamper-resistant and secure-element products are expected to resist physical attacks. Plan for <b>L3</b>.",
+  ({ ck, lvl }) => ck === "homesec" && lvl === 1 &&
+    "Locks, cameras and alarms are physically reachable by attackers. <b>L2</b> is the realistic minimum.",
+  ({ ck, lvl }) => (ck === "wearable" || ck === "network") && lvl === 1 &&
+    "These devices are easy to get hold of and take apart, and extracted keys or firmware enable remote attacks on other units. Consider <b>L2</b>.",
+  ({ c, fk }) => c.scope === "in" && !fk.includes("vuln") &&
+    "Every in-scope product needs vulnerability handling, an SBOM and 24h/72h reporting. Consider adding the <b>Vulnerability handling & SBOM</b> focus.",
+  ({ lvl, fk }) => lvl >= 2 && !fk.includes("physical") &&
+    "You chose an attacker with physical access but not the <b>Debug & physical protection</b> focus. Consider adding it.",
+  ({ fk }) => fk.length === 0 && "No focus area selected, so the plan has no focus-specific steps."
+];
+
+/* =====================================================================
+   UI LOGIC
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+let plan = null; // the last generated plan: { choices, markdown }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmtDate = iso => { const [y, mo, d] = iso.split("-").map(Number); return `${d} ${MONTHS[mo - 1]} ${y}`; };
+
+function craTimeline(now = new Date()) {
+  const parts = CRA_TIMELINE.map(([d, past, future]) =>
+    `${new Date(d + "T00:00:00Z") <= now ? past : future} ${fmtDate(d)}`);
+  return "<b>Timeline:</b> " + parts.join("; ") + ". Reporting also covers products already on the market.";
+}
+
+$("reviewed").textContent = fmtDate(REVIEWED);
+
+function fillSelect(el, obj) {
+  for (const [k, v] of Object.entries(obj)) {
+    const o = document.createElement("option");
+    o.value = k; o.textContent = v.name; el.appendChild(o);
+  }
+}
+fillSelect($("mcu"), MCUS);
+fillSelect($("cat"), CATS);
+for (const [k, v] of Object.entries(FOCUS)) {
+  const l = document.createElement("label");
+  l.innerHTML = `<input type="checkbox" value="${k}" ${k === "boot" || k === "vuln" ? "checked" : ""}>${v.name}`;
+  $("focus").appendChild(l);
+}
+
+function list(items) { return "<ul>" + items.map(i => `<li>${i}</li>`).join("") + "</ul>"; }
+
+// Leaves out CRA-only items when the product is outside the CRA.
+function visibleItems(items, scope) {
+  return items.filter(i => !(i.craOnly && scope === "out")).map(i => i.text ?? i);
+}
+
+function toMd(html) {
+  return html
+    .replace(/<a href="(.*?)"[^>]*>(.*?)<\/a>/g, "[$2]($1)")
+    .replace(/<code>(.*?)<\/code>/g, "`$1`")
+    .replace(/<b>(.*?)<\/b>/g, "**$1**")
+    .replace(/<i>(.*?)<\/i>/g, "*$1*")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+function readChoices() {
+  return {
+    mk: $("mcu").value, ck: $("cat").value, lvl: Number($("lvl").value), radio: $("radio").value,
+    fk: [...document.querySelectorAll("#focus input:checked")].map(i => i.value)
+  };
+}
+
+// Warns when the form no longer matches the plan on screen.
+function updateStale() {
+  const stale = plan && JSON.stringify(readChoices()) !== JSON.stringify(plan.choices);
+  $("stale").textContent = stale ? "Choices changed. Regenerate the plan to update it. The buttons below still use the plan shown." : "";
+}
+
+function generate() {
+  const choices = readChoices();
+  const { mk, ck, lvl, radio, fk } = choices;
+  const m = MCUS[mk];
+  const c = CATS[ck];
+  const focus = fk.map(k => FOCUS[k]);
+  const sections = [];
+
+  const warnings = RULES.map(r => r({ mk, ck, m, c, lvl, radio, fk })).filter(Boolean);
+  if (warnings.length) sections.push({ title: "Check these first", items: warnings, warn: true });
+
+  sections.push({ title: "What to use on " + m.name, items: m.features, note: m.note });
+  focus.forEach(f => sections.push({ title: "Focus: " + f.name, items: visibleItems(f.items, c.scope) }));
+  sections.push({ title: "CRA classification — " + c.name, badge: c.badge, cls: c.cls,
+    items: [...c.items, ...(CLASS_ROUTES[c.cls] || [])] });
+
+  if (radio !== "no" && c.red !== false) {
+    sections.push({ title: (radio === "yes" ? "Radio equipment" : "If your product has a radio") + " — RED and EN 18031",
+      items: [...RED_ITEMS, ...(c.redNote ? [c.redNote] : [])] });
+  }
+
+  if (c.scope !== "out") {
+    const ifInScope = c.scope === "uncertain" ? " — if your product is in scope" : "";
+    sections.push({ title: "CRA compliance — what it requires" + ifInScope, items: [craTimeline(), ...CRA_CORE] });
+    sections.push({ title: "Documents to generate (technical file)" + ifInScope,
+      items: DOCS.map(([t, d]) => `<b>${t}:</b> ${d}`) });
+  }
+
+  sections.push({ title: "How to generate your SBOM — " + m.name, items: m.sbom });
+  sections.push({ title: "SBOM — general steps for any MCU", items: visibleItems(SBOM_GENERIC, c.scope), code: SBOM_EXAMPLE });
+
+  // Render HTML
+  $("out").innerHTML = sections.map(s => `
+    <section class="card${s.warn ? " warnings" : ""}">
+      <h2 tabindex="-1">${s.warn ? "⚠️ " : ""}${s.title}</h2>
+      ${s.badge ? `<span class="badge b-${s.cls}">${s.badge}</span>` : ""}
+      ${list(s.items)}
+      ${s.note ? `<p class="note">⚠️ ${s.note}</p>` : ""}
+      ${s.code ? `<pre>${s.code.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>` : ""}
+    </section>`).join("");
+  $("actions").hidden = false;
+
+  // Build Markdown
+  const lvlName = $("lvl").selectedOptions[0].textContent;
+  const radioName = $("radio").selectedOptions[0].textContent;
+  const markdown = `# Security & CRA plan\n\n**MCU:** ${m.name}  \n**Product:** ${c.name}  \n**Attacker level:** ${lvlName}  \n**Radio:** ${radioName}  \n**Focus:** ${focus.map(f => f.name).join(", ") || "none"}\n\n` +
+    sections.map(s =>
+      `## ${s.warn ? "⚠️ " : ""}${s.title}\n\n` +
+      (s.badge ? `_${s.badge}_\n\n` : "") +
+      s.items.map(i => `- ${s.warn ? "" : "[ ] "}${toMd(i)}`).join("\n") + "\n" +
+      (s.note ? `\n> ⚠️ ${toMd(s.note)}\n` : "") +
+      (s.code ? "\n```json\n" + s.code + "\n```\n" : "")
+    ).join("\n") +
+    `\n---\n_Guidance only — verify against datasheets and the official CRA text. Content last reviewed ${fmtDate(REVIEWED)}._\n`;
+
+  plan = { choices, markdown };
+  saveState(choices);
+  $("notice").textContent = "";
+  updateStale();
+  $("status").textContent = `Plan generated with ${sections.length} sections` +
+    (warnings.length ? `, including ${warnings.length} warning${warnings.length > 1 ? "s" : ""}.` : ".");
+  const first = $("out").querySelector("h2");
+  first.focus({ preventScroll: true });
+  first.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---- Shareable state in the URL: ?mcu=esp32&cat=homesec&lvl=2&radio=yes&focus=boot,vuln ---- */
+function saveState({ mk, ck, lvl, radio, fk }) {
+  const p = new URLSearchParams({ mcu: mk, cat: ck, lvl, radio, focus: fk.join(",") });
+  try { history.replaceState(null, "", "?" + p); } catch { /* e.g. sandboxed preview */ }
+}
+
+// Returns true if the link has at least one of our parameters and all of them are valid.
+// Missing parameters keep their defaults. Other parameters (e.g. utm_source) are ignored.
+function loadState() {
+  const p = new URLSearchParams(location.search);
+  const selects = ["mcu", "cat", "lvl", "radio"].filter(k => p.has(k));
+  if (!selects.length && !p.has("focus")) return false;
+  const invalid = [];
+  for (const k of selects) {
+    // Compare with the real options. A plain object lookup would accept names like "constructor".
+    if ([...$(k).options].some(o => o.value === p.get(k))) $(k).value = p.get(k);
+    else invalid.push(k);
+  }
+  if (p.has("focus")) {
+    const want = p.get("focus").split(",").filter(Boolean);
+    document.querySelectorAll("#focus input").forEach(i => { i.checked = want.includes(i.value); });
+    if (want.some(k => !Object.hasOwn(FOCUS, k))) invalid.push("focus");
+  }
+  if (invalid.length) {
+    $("notice").textContent = `This link has options that are invalid or no longer available (${invalid.join(", ")}). Check all your choices, then select Generate plan.`;
+    return false;
+  }
+  return true;
+}
+
+async function copyText(text, btn, label) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+  btn.textContent = "Copied ✓";
+  setTimeout(() => btn.textContent = label, 1500);
+}
+
+$("go").addEventListener("click", generate);
+["mcu", "cat", "lvl", "radio", "focus"].forEach(id => $(id).addEventListener("change", updateStale));
+
+$("copy").addEventListener("click", () => copyText(plan.markdown, $("copy"), "Copy as Markdown"));
+$("link").addEventListener("click", () => copyText(location.href, $("link"), "Copy link to this plan"));
+
+$("dl").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([plan.markdown], { type: "text/markdown" }));
+  const { mk, ck, lvl } = plan.choices; // not the form, which may have changed since
+  a.download = `security-plan-${mk}-${ck}-L${lvl}.md`;
+  document.body.appendChild(a);   // Firefox needs the link in the document
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000); // revoking immediately can cancel the download
+});
+
+// Keep this last, so the buttons still work if generating from a link fails.
+if (loadState()) generate();
+</script>
+</body>
+</html>
