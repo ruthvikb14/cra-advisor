@@ -89,7 +89,7 @@
 
 <footer>
   <p>Guidance only — not legal advice or certification. Always verify security features against your MCU's datasheet, reference manual and errata, and CRA obligations against the official legal text and European Commission guidance. Contributions welcome via pull request.</p>
-  <p>Content last reviewed: <span id="reviewed"></span>.</p>
+  <p>Last updated: <span id="updated"></span>.</p>
 </footer>
 
 <script>
@@ -425,7 +425,7 @@ const FOCUS = {
   ]}
 };
 
-const REVIEWED = "2026-12-01"; // update whenever the content is re-checked
+const UPDATED = "2026-12-01"; // change whenever the content changes; does not mean every claim was checked
 
 // [date, wording once the date has passed, wording before it]
 const CRA_TIMELINE = [
@@ -545,7 +545,7 @@ function craTimeline(now = new Date()) {
   return "<b>Timeline:</b> " + parts.join("; ") + ". Reporting also covers products already on the market.";
 }
 
-$("reviewed").textContent = fmtDate(REVIEWED);
+$("updated").textContent = fmtDate(UPDATED);
 
 function fillSelect(el, obj) {
   for (const [k, v] of Object.entries(obj)) {
@@ -644,7 +644,7 @@ function generate() {
       (s.note ? `\n> ⚠️ ${toMd(s.note)}\n` : "") +
       (s.code ? "\n```json\n" + s.code + "\n```\n" : "")
     ).join("\n") +
-    `\n---\n_Guidance only — verify against datasheets and the official CRA text. Content last reviewed ${fmtDate(REVIEWED)}._\n`;
+    `\n---\n_Guidance only — verify against datasheets and the official CRA text. Last updated ${fmtDate(UPDATED)}._\n`;
 
   plan = { choices, markdown };
   saveState(choices);

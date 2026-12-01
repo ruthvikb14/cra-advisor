@@ -62,7 +62,7 @@ The page has no analytics, and its code doesn't send your choices or plans anywh
 - CRA classes are a starting point. Classification depends on the product's core function, and a category here may not match your product exactly.
 - The page doesn't assess in detail how the CRA applies to products already on the market.
 - MCU guidance covers whole families. Features and known attacks vary by part and silicon revision.
-- "Content last reviewed" is one date for the whole page. It doesn't mean that every claim was checked on that date, and many claims don't have a source link yet.
+- "Last updated" shows when the content last changed. It doesn't mean that every claim was checked on that date, and many claims don't have a source link yet.
 - Some CRA links go to unofficial copies or third-party trackers. Check them against the Official Journal.
 - A clean vulnerability scan doesn't prove that C/C++ code is safe. See the SBOM section of the plan.
 
@@ -80,7 +80,7 @@ Everything is in `cra-advisor.html`. The content is near the top of its `<script
 | `CRA_TIMELINE`, `CRA_CORE`, `DOCS` | CRA dates, duties and documents |
 | `SBOM_GENERIC`, `SBOM_EXAMPLE` | General SBOM steps and the CycloneDX example |
 | `RULES` | Warnings based on combinations of choices |
-| `REVIEWED` | The review date shown on the page |
+| `UPDATED` | The "Last updated" date shown on the page and in Markdown plans |
 
 ### Category fields
 
@@ -101,7 +101,7 @@ Everything is in `cra-advisor.html`. The content is near the top of its `<script
 - Content is added to the page as HTML, so never insert untrusted text.
 - Avoid renaming keys in `MCUS`, `CATS` or `FOCUS`, because older links use them.
 - Say when time-sensitive information was checked. Recheck the Class I standards status before each release.
-- Only change `REVIEWED` after reviewing all the content.
+- Change `UPDATED` whenever you change the content.
 
 ### Check your changes
 
@@ -114,4 +114,4 @@ There are no automated tests in this project yet. Before sharing a change:
 
 ## Licence
 
-No licence has been chosen yet.
+This project uses the [MIT License](LICENSE).
